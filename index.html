@@ -853,7 +853,7 @@
         <div id="resFood" class="res-val">200,000</div>
       </div>
       <div class="res-item">
-        <div class="res-label">🛡️ 兵力</div>
+        <div class="res-label">🛡️ 總兵力</div>
         <div id="resTroops" class="res-val">20,000</div>
       </div>
       <div class="res-item">
@@ -926,14 +926,14 @@
 <div id="setupScreen" class="setup-screen">
   <div style="text-align:center; padding:6px 0 10px; border-bottom:1px solid var(--border-gold);">
     <div style="font-size:20px; font-weight:900; color:var(--gold-light);">《爆笑三國志大富翁》</div>
-    <div style="font-size:12px; color:var(--text-sub); margin-top:2px;">三國志14 200名將・Lv.100與九階官職｜100,000金・200,000糧・20,000兵開局</div>
+    <div style="font-size:12px; color:var(--text-sub); margin-top:2px;">選擇主公出征，系統隨機配給三名副將（共 4 位）・等級上限 Lv.100 與九階官職｜100,000金・200,000糧・20,000兵開局</div>
   </div>
 
   <div id="setupFactionTabs" class="chip-tabs" style="margin-top:10px; justify-content:center;"></div>
   <div id="setupLordList" class="gen-grid" style="flex:1; overflow-y:auto; padding-right:2px;"></div>
   <div style="padding-top:10px; border-top:1px solid var(--border-gold); display:flex; gap:6px;">
     <button class="btn btn-dark" style="flex:1; padding:8px 8px; font-size:12px;" onclick="openSaveModal()">📲 手機安裝／讀檔</button>
-    <button id="startGameBtn" class="btn btn-gold" style="flex:2;" onclick="startNewGame()">⚔️ 率領三將出征</button>
+    <button id="startGameBtn" class="btn btn-gold" style="flex:2;" onclick="startNewGame()">⚔️ 率領主公與三副將出征</button>
   </div>
 </div>
 
@@ -1936,6 +1936,14 @@ function getPlayerTotalTroops(player) {
   return troops;
 }
 
+// 僅供顯示：各城池駐守兵力（reinforcementTroops）合計，不影響耗糧等平衡計算
+function getPlayerCityReinforcementTroops(player) {
+  if (!game || !player) return 0;
+  return game.tiles
+    .filter(t => t.owner === player.id)
+    .reduce((sum, t) => sum + Math.max(0, Number(t.reinforcementTroops || 0)), 0);
+}
+
 function renderGeneralAvatarHTML(genOrId, sizePx = 64, _unusedShowTag = false, forceLv1 = false) {
   const rawId = typeof genOrId === "number" ? genOrId : genOrId.id;
   const gen = forceLv1 ? { ...getGeneralById(rawId), lv: 1, exp: 0, isMaxLv: false } : getEffectiveGeneral(rawId);
@@ -2284,25 +2292,29 @@ function updateAllUI() {
   if (typeof humanP.food !== "number") humanP.food = 200000;
   document.getElementById("resGold").textContent = humanP.gold.toLocaleString();
   document.getElementById("resFood").textContent = humanP.food.toLocaleString();
-  document.getElementById("resTroops").textContent = getPlayerTotalTroops(humanP).toLocaleString();
+  const cityReinTroops = getPlayerCityReinforcementTroops(humanP);
+  const displayTroops = getPlayerTotalTroops(humanP) + cityReinTroops;
+  document.getElementById("resTroops").innerHTML = cityReinTroops > 0
+    ? `${displayTroops.toLocaleString()}<div style="font-size:9px; font-weight:700; color:var(--text-sub); line-height:1.1;">含駐軍 ${cityReinTroops.toLocaleString()}</div>`
+    : displayTroops.toLocaleString();
   document.getElementById("resCities").textContent = `${myCities} 座`;
   document.getElementById("resOfficers").textContent = `${humanP.officers.length + 1} 位`;
   document.getElementById("resCards").textContent = `${humanP.cards.length} 張`;
 
   const fBox = document.getElementById("factions2x2");
-  fBox.innerHTML = game.players.map((p, i) => {
-    const cCount = game.tiles.filter(t => t.owner === p.id).length;
-    const goldK = p.gold >= 1000 ? `${(p.gold / 1000).toFixed(1)}k` : p.gold;
-    return `
+  // 複製後依城池數、軍餉排序顯示名次，不原地 sort 以免打亂回合順序
+  const rankedFactions = game.players
+    .map((p, i) => ({ p, i, cCount: game.tiles.filter(t => t.owner === p.id).length }))
+    .sort((a, b) => (b.cCount - a.cCount) || (b.p.gold - a.p.gold));
+  fBox.innerHTML = rankedFactions.map(({ p, i, cCount }, rank) => `
       <div class="faction-mini ${i === game.currentTurn ? "active" : ""} ${p.bankrupt ? "bankrupt" : ""}">
         <div class="f-left">
           <span class="token-dot" style="background:${p.color}; flex-shrink:0;"></span>
-          <span>${p.id}.${p.shortName}</span>
+          <span>第${rank + 1}名・${p.shortName}</span>
         </div>
-        <div class="f-right">🏯${cCount}・💰${goldK}</div>
+        <div class="f-right">🏯${cCount}・💰${p.gold.toLocaleString()}</div>
       </div>
-    `;
-  }).join("");
+    `).join("");
 
   const curTile = game.tiles[curP.pos];
   document.getElementById("centerLocText").textContent = `${curP.name}・${curTile.name}`;
@@ -4215,7 +4227,7 @@ function openLegionModal() {
   }).join("");
 
   openUniversalModal(
-    `🎖️ 我方將領軍團（共 ${allIds.length} 位・最高Lv.100）`,
+    `🎖️ 我方將領軍團（共 ${allIds.length} 位・等級上限 Lv.100）`,
     `<div class="gen-grid">${html}</div>`,
     `<button class="btn btn-gold" onclick="closeUniversalModal()">確定</button>`
   );

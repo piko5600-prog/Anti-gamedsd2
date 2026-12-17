@@ -456,6 +456,8 @@
     padding: 12px;
   }
   .modal-backdrop.show { display: flex; }
+  /* 通用彈窗需蓋過選將畫面(.setup-screen z-index:200)，但低於 toast(300)，開局讀檔/安裝才看得到 */
+  #universalModal { z-index: 250; }
 
   .modal-card {
     width: 100%;
@@ -1569,7 +1571,7 @@ const STRATEGY_CARDS = [
   { id: 17, name: "南蠻入侵", desc: "大象軍團踩踏登場，敵方主公各損 260 兩！", fn: (g, p) => { g.players.forEach(o=>{ if(o.id!==p.id && !o.bankrupt) o.gold=Math.max(0,o.gold-260); }); return `${p.name} 吹起牛角號發動【南蠻入侵】，象兵一路狂奔踩扁敵營帳篷，諸侯各賠 260 兩！`; }},
   { id: 18, name: "萬箭齊發", desc: "十萬枝竹籤咻咻飛過，敵方主公各損 240 兩！", fn: (g, p) => { g.players.forEach(o=>{ if(o.id!==p.id && !o.bankrupt) o.gold=Math.max(0,o.gold-240); }); return `${p.name} 喊一聲【萬箭齊發】，天空下起箭雨，敵軍抱著頭盔亂竄，各損 240 兩軍費！`; }},
   { id: 19, name: "刮骨療毒", desc: "一邊刮骨一邊下棋嘴硬喊不痛，賺回 550 兩！", fn: (g, p) => { p.gold+=550; return `${p.name} 請神醫【刮骨療毒】，痛到冒冷汗還硬要下完一盤棋，賭贏收下 550 兩！`; }},
-  { id: 20, name: "三顧茅廬", desc: "敲門敲到高人開門投降，免費招攬 1 名武將入營！", fn: (g, p) => { const pool=GENERALS_DB.filter(x => x.id!==p.lordId && !p.officers.includes(x.id)); if(!pool.length) return "天下名將都已經被你收編光啦！"; const pick=pool[Math.floor(Math.random()*pool.length)]; ensureOfficerProgress(pick.id); p.officers.push(pick.id); return `${p.name} 連跑三趟【三顧茅廬】，【${pick.name}】終於受不了每天清晨被敲門，決定出山加入！`; }},
+  { id: 20, name: "三顧茅廬", desc: "敲門敲到高人開門投降，免費招攬 1 名武將入營！", fn: (g, p) => { const takenByOthers=getTakenGeneralIds(p, g); const pool=GENERALS_DB.filter(x => x.id!==p.lordId && !p.officers.includes(x.id) && !takenByOthers.has(x.id)); if(!pool.length) return "天下名將都已經被你收編光啦！"; const pick=pool[Math.floor(Math.random()*pool.length)]; ensureOfficerProgress(pick.id); p.officers.push(pick.id); return `${p.name} 連跑三趟【三顧茅廬】，【${pick.name}】終於受不了每天清晨被敲門，決定出山加入！`; }},
   { id: 21, name: "木牛流馬", desc: "會走路的木頭牛馬送貨上門，進帳 750 兩！", fn: (g, p) => { p.gold+=750; return `${p.name} 啟動【木牛流馬】自動外送系統，木牛一路哞哞叫運來 750 兩軍餉！`; }},
   { id: 22, name: "反間計",   desc: "在敵營散播八卦流言，最富敵將氣到賠 380 兩！", fn: (g, p) => { const foes=g.players.filter(o=>o.id!==p.id && !o.bankrupt).sort((a,b)=>b.gold-a.gold); if(!foes.length) return "沒有敵人可以挑撥離間了！"; const pay=Math.min(foes[0].gold,380); foes[0].gold-=pay; p.gold+=pay; return `${p.name} 放出【反間計】八卦傳單，${foes[0].name} 氣得跳腳內鬨，不小心噴出 ${pay} 兩！`; }},
   { id: 23, name: "調虎離山", desc: "一張傳票把一名敵方主公叫回洛陽起點！", fn: (g, p) => { const foes=g.players.filter(o=>o.id!==p.id && !o.bankrupt); if(!foes.length) return "場上沒有其他主公可調走！"; const t=foes[Math.floor(Math.random()*foes.length)]; t.pos=0; return `${p.name} 蓋章發動【調虎離山】，假傳聖旨把 ${t.name} 整軍打包送回洛陽帝都！`; }},
@@ -1890,6 +1892,20 @@ function settlePlayerSalaries(player) {
 
 function isOfficerOwnedByPlayer(player, genId) {
   return player.lordId === genId || player.officers.includes(genId);
+}
+
+// 其他勢力已持有的將領 id（含各家主公 lordId 與副將）；exceptPlayer 自己的將領不算被佔用，
+// 讓點將所抽到自家將領轉 +100 EXP 的玩法保留。唯一將領不可被別家重複招募。
+function getTakenGeneralIds(exceptPlayer = null, gameState = null) {
+  const state = gameState || (typeof game !== "undefined" ? game : null);
+  const taken = new Set();
+  if (!state || !Array.isArray(state.players)) return taken;
+  state.players.forEach(other => {
+    if (exceptPlayer && other.id === exceptPlayer.id) return;
+    if (other.lordId != null) taken.add(other.lordId);
+    (other.officers || []).forEach(id => taken.add(id));
+  });
+  return taken;
 }
 
 function getIdleOfficers(player) {
@@ -2409,13 +2425,19 @@ function openRecruitModal() {
       showToastMsg("軍餉不足 200 兩，無法支付點將所入場費！");
       return;
     }
+    const takenByOthers = getTakenGeneralIds(p);
+    const eligibleGenerals = GENERALS_DB.filter(g => !takenByOthers.has(g.id));
+    if (eligibleGenerals.length === 0) {
+      showToastMsg("天下名將都已被各勢力招攬一空，點將所今日無人登台！");
+      return;
+    }
 
     p.gold -= 200;
     p.recruitEntriesThisTurn = (p.recruitEntriesThisTurn || 0) + 1;
     p.recruitPickedCount = 0;
 
     const weighted = [];
-    GENERALS_DB.forEach(g => {
+    eligibleGenerals.forEach(g => {
       weighted.push(g);
       if (g.faction === p.faction) {
         weighted.push(g, g);
@@ -2424,7 +2446,7 @@ function openRecruitModal() {
 
     const pickedIds = [];
     const seenInThisPool = new Set();
-    while (pickedIds.length < 4 && seenInThisPool.size < GENERALS_DB.length) {
+    while (pickedIds.length < Math.min(4, eligibleGenerals.length) && seenInThisPool.size < eligibleGenerals.length) {
       const cand = weighted[Math.floor(Math.random() * weighted.length)];
       if (!seenInThisPool.has(cand.id)) {
         seenInThisPool.add(cand.id);
@@ -2448,8 +2470,9 @@ function renderRecruitModalContent() {
     const displayGen = { ...baseGen, lv: 1, exp: 0, isMaxLv: false };
     const appraisal = getGeneralRecruitAppraisal(baseGen);
     const alreadyOwned = isOfficerOwnedByPlayer(p, gid);
+    const takenByOthers = !alreadyOwned && getTakenGeneralIds(p).has(gid);
     const ownedProg = ensureOfficerProgress(gid);
-    const canAfford = p.gold >= appraisal.price && remainPick > 0;
+    const canAfford = p.gold >= appraisal.price && remainPick > 0 && !takenByOthers;
 
     return `
       <div class="gen-card ${baseGen.rarity.toLowerCase()}">
@@ -2468,15 +2491,19 @@ function renderRecruitModalContent() {
           </div>
           ${alreadyOwned
             ? `<div style="margin:2px 0;"><span class="gen-dup">♻️ 己方已持有（Lv.${ownedProg.lv}／${ownedProg.exp} EXP）→ 點選轉為同將 +100 EXP</span></div>`
-            : `<div style="font-size:11px; color:var(--text-sub);">${baseGen.bio}</div>`
+            : takenByOthers
+              ? `<div style="margin:2px 0;"><span class="gen-dup">🚫 已被其他勢力招攬，無法再延攬</span></div>`
+              : `<div style="font-size:11px; color:var(--text-sub);">${baseGen.bio}</div>`
           }
           <div style="font-size:11px; color:#93c5fd; margin-top:2px;">兵種：<b>${getDefaultGeneralTroopType(baseGen) === "cavalry" ? "🐎 騎兵隊 (+20%攻)" : (getDefaultGeneralTroopType(baseGen) === "archer" ? "🏹 弓兵隊 (+10%攻)" : "🛡️ 常備步兵")}</b></div>
           ${renderSixStatsHTML(baseGen)}
           <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <span style="font-size:11.5px; font-weight:800; color:#fde047;">招募金：${appraisal.price} 兩（上限1,000）</span>
-            ${alreadyOwned
-              ? `<button class="btn btn-green" style="padding:5px 11px; font-size:12px;" ${!canAfford ? "disabled" : ""} onclick="selectFromRecruitPool(${baseGen.id}, ${slotIdx})">⚡ 支付${appraisal.price}兩轉+100EXP</button>`
-              : `<button class="btn btn-gold" style="padding:5px 11px; font-size:12px;" ${!canAfford ? "disabled" : ""} onclick="selectFromRecruitPool(${baseGen.id}, ${slotIdx})">🎖️ 支付${appraisal.price}兩納入門下</button>`
+            ${takenByOthers
+              ? `<button class="btn btn-dark" style="padding:5px 11px; font-size:12px;" disabled>🚫 已被招攬</button>`
+              : alreadyOwned
+                ? `<button class="btn btn-green" style="padding:5px 11px; font-size:12px;" ${!canAfford ? "disabled" : ""} onclick="selectFromRecruitPool(${baseGen.id}, ${slotIdx})">⚡ 支付${appraisal.price}兩轉+100EXP</button>`
+                : `<button class="btn btn-gold" style="padding:5px 11px; font-size:12px;" ${!canAfford ? "disabled" : ""} onclick="selectFromRecruitPool(${baseGen.id}, ${slotIdx})">🎖️ 支付${appraisal.price}兩納入門下</button>`
             }
           </div>
         </div>
@@ -2502,6 +2529,19 @@ function selectFromRecruitPool(gid, slotIdx) {
   if ((p.recruitPickedCount || 0) >= 2) return;
 
   const g = getGeneralById(gid);
+  // 候選名單可能來自舊存檔：扣款前再確認未被其他勢力持有（含別家主公），被佔用就擋下不扣款
+  if (!isOfficerOwnedByPlayer(p, gid) && getTakenGeneralIds(p).has(gid)) {
+    showToastMsg(`【${g.name}】已被其他勢力招攬，無法再延攬（未扣款）！`);
+    if (typeof slotIdx === "number" && slotIdx >= 0 && slotIdx < p.recruitPool.length) {
+      p.recruitPool.splice(slotIdx, 1);
+    }
+    if (p.recruitPool.length === 0) {
+      closeUniversalModal();
+    } else {
+      renderRecruitModalContent();
+    }
+    return;
+  }
   const appraisal = getGeneralRecruitAppraisal(g);
   if (p.gold < appraisal.price) {
     showToastMsg(`軍餉不足 ${appraisal.price} 兩，無法招募【${g.name}】！`);
@@ -2638,7 +2678,8 @@ function handleTileLanding(player, tile, onComplete) {
       () => { const loss = Math.min(player.gold, 300); player.gold -= loss; checkBankruptcy(player); return `在<b>${tile.name}</b>遇到山賊假扮查水表，糊里糊塗交出 <b>${loss} 兩</b>軍餉！`; },
       () => { drawCardForPlayer(player, 1); return `在<b>${tile.name}</b>遇見一位邊喝茶邊算命的高人，送你 <b>1 張爆笑錦囊卡</b>！`; },
       () => {
-        const pool = GENERALS_DB.filter(g => !isOfficerOwnedByPlayer(player, g.id));
+        const takenByOthers = getTakenGeneralIds(player);
+        const pool = GENERALS_DB.filter(g => !isOfficerOwnedByPlayer(player, g.id) && !takenByOthers.has(g.id));
         if (pool.length) {
           const g = pool[Math.floor(Math.random() * pool.length)];
           ensureOfficerProgress(g.id).lv = 1;
@@ -4012,12 +4053,14 @@ function runAiTurn(aiPlayer) {
   if (aiPlayer.gold >= 1200 && aiPlayer.recruitEntriesThisTurn < 2 && Math.random() < 0.35) {
     aiPlayer.gold -= 200;
     aiPlayer.recruitEntriesThisTurn += 1;
-    const sample = [...GENERALS_DB].sort(() => Math.random() - 0.5).slice(0, 4);
+    const eligibleGenerals = GENERALS_DB.filter(g => !getTakenGeneralIds(aiPlayer).has(g.id));
+    const sample = [...eligibleGenerals].sort(() => Math.random() - 0.5).slice(0, Math.min(4, eligibleGenerals.length));
     const notes = [];
     let picked = 0;
     for (const g of sample) {
       if (picked >= 2) break;
       const app = getGeneralRecruitAppraisal(g);
+      if (!isOfficerOwnedByPlayer(aiPlayer, g.id) && getTakenGeneralIds(aiPlayer).has(g.id)) continue;
       if (aiPlayer.gold >= app.price) {
         aiPlayer.gold -= app.price;
         picked += 1;
@@ -4280,18 +4323,16 @@ function openGalleryModal() {
   renderGalleryModal();
 }
 
-function renderGalleryModal() {
-  const list = GENERALS_DB.map(g => getEffectiveGeneral(g.id)).filter(g => {
+function getGalleryFilteredList() {
+  return GENERALS_DB.map(g => getEffectiveGeneral(g.id)).filter(g => {
     const fOk = galleryFilterFaction === "全部" || g.faction === galleryFilterFaction;
     const qOk = !gallerySearchQuery || g.name.includes(gallerySearchQuery) || g.courtesy.includes(gallerySearchQuery) || g.trait.includes(gallerySearchQuery) || g.rankName.includes(gallerySearchQuery);
     return fOk && qOk;
   });
+}
 
-  const tabs = ["全部", "魏", "蜀", "吳", "群雄"].map(f => `
-    <button class="chip ${galleryFilterFaction === f ? "active" : ""}" onclick="galleryFilterFaction='${f}'; renderGalleryModal();">${f}</button>
-  `).join("");
-
-  const cards = list.map(g => `
+function renderGalleryCardsHTML(list) {
+  return list.map(g => `
     <div class="gen-card ${g.rarity.toLowerCase()}" onclick="openGeneralDetailModal(${g.id})" style="cursor:pointer;">
       ${renderGeneralAvatarHTML(g, 58)}
       <div class="gen-info">
@@ -4312,13 +4353,30 @@ function renderGalleryModal() {
       </div>
     </div>
   `).join("");
+}
+
+// 搜尋輸入時只局部更新名單與標題人數，不重建搜尋框節點，避免打第一個字就失去焦點
+function updateGalleryList() {
+  const list = getGalleryFilteredList();
+  const listEl = document.getElementById("galleryList");
+  if (listEl) listEl.innerHTML = renderGalleryCardsHTML(list);
+  const titleEl = document.getElementById("uModalTitle");
+  if (titleEl) titleEl.textContent = `🎖️ 三國志14 200名將典藏名冊（${list.length}位）`;
+}
+
+function renderGalleryModal() {
+  const list = getGalleryFilteredList();
+
+  const tabs = ["全部", "魏", "蜀", "吳", "群雄"].map(f => `
+    <button class="chip ${galleryFilterFaction === f ? "active" : ""}" onclick="galleryFilterFaction='${f}'; renderGalleryModal();">${f}</button>
+  `).join("");
 
   openUniversalModal(
     `🎖️ 三國志14 200名將典藏名冊（${list.length}位）`,
     `
       <div class="chip-tabs">${tabs}</div>
-      <input type="text" value="${gallerySearchQuery}" oninput="gallerySearchQuery=this.value; renderGalleryModal();" placeholder="搜尋武將姓名、表字、官職或個性..." style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border-gold); background:#14100c; color:#fff; margin-bottom:8px;" />
-      <div class="gen-grid">${cards}</div>
+      <input type="text" value="${gallerySearchQuery}" oninput="gallerySearchQuery=this.value; updateGalleryList();" placeholder="搜尋武將姓名、表字、官職或個性..." style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid var(--border-gold); background:#14100c; color:#fff; margin-bottom:8px;" />
+      <div class="gen-grid" id="galleryList">${renderGalleryCardsHTML(list)}</div>
     `,
     `<button class="btn btn-gold" onclick="closeUniversalModal()">關閉</button>`
   );

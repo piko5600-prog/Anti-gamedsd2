@@ -301,12 +301,13 @@
 
   .factions-2x2 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 5px;
     margin: 4px 0;
   }
 
   .faction-mini {
+    min-width: 0;
     background: rgba(247, 235, 212, 0.86);
     border: 1px solid rgba(120, 84, 38, 0.45);
     border-radius: 8px;
@@ -327,6 +328,7 @@
   }
 
   .f-left {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -336,7 +338,13 @@
     white-space: nowrap;
   }
 
+  .f-left span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .f-right {
+    flex-shrink: 0;
     font-size: 9.5px;
     font-weight: 700;
     color: #5c3f1d;

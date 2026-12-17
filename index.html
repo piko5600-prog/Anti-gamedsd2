@@ -838,7 +838,7 @@
       <div class="top-tool-btns">
         <button id="soundToggleBtn" class="icon-btn" title="演義音效開關" onclick="toggleRomanceSound()">🔊</button>
         <button class="icon-btn" title="200名將名冊" onclick="openGalleryModal()">🎖️</button>
-        <button class="icon-btn" title="測試除錯控制台" onclick="openDebugModal()">🛠️</button>
+        <button id="debugBtn" class="icon-btn" title="測試除錯控制台" onclick="openDebugModal()" style="display:none;">🛠️</button>
         <button class="icon-btn" title="戰報總覽" onclick="openLogModal()">📜</button>
         <button class="icon-btn" title="手機安裝與存讀檔" onclick="openSaveModal()">📲</button>
       </div>
@@ -4578,7 +4578,10 @@ function downloadStandaloneHTML() {
   a.click();
 }
 
+const IS_DEBUG_MODE = new URLSearchParams(window.location.search).get("debug") === "1";
+
 function openDebugModal() {
+  if (!IS_DEBUG_MODE) return;
   const cardOpts = STRATEGY_CARDS.map(c => `<option value="${c.id}">#${c.id} ${c.name}</option>`).join("");
   openUniversalModal(
     "🛠️ 測試除錯控制台",
@@ -4603,6 +4606,7 @@ function openDebugModal() {
 }
 
 function debugTriggerCombat(mode) {
+  if (!IS_DEBUG_MODE) return;
   let enemyCity = game.tiles.find(t => t.type === "city" && t.owner && t.owner !== 1);
   if (!enemyCity) {
     enemyCity = game.tiles.find(t => t.type === "city" && !t.owner);
@@ -4617,6 +4621,7 @@ function debugTriggerCombat(mode) {
 }
 
 function debugGiveCard() {
+  if (!IS_DEBUG_MODE) return;
   const cid = Number(document.getElementById("debugCardSel").value);
   const c = STRATEGY_CARDS.find(x => x.id === cid);
   if (c) {
@@ -4627,6 +4632,7 @@ function debugGiveCard() {
 }
 
 function debugGrantExpToFirstOfficer() {
+  if (!IS_DEBUG_MODE) return;
   const p = game.players[0];
   const targetId = p.officers[0] || p.lordId;
   const g = getGeneralById(targetId);
@@ -4639,6 +4645,11 @@ function debugGrantExpToFirstOfficer() {
     `📈 測試升等：${g.name}`,
     `<b>${g.name}</b> 獲得 <b>+100 EXP</b>，目前為 <b>Lv.${cur.lv}</b>！${res.boostedStats.length ? `<br>提升屬性：<b>${res.boostedStats.join("、")}</b>` : ""}`
   );
+}
+
+if (IS_DEBUG_MODE) {
+  const debugBtn = document.getElementById("debugBtn");
+  if (debugBtn) debugBtn.style.display = "";
 }
 
 initSetupScreen();

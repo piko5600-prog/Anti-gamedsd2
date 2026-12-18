@@ -1912,7 +1912,7 @@ function getOfficerCommandTroops(genOrId) {
 }
 
 function calcOfficerSiegeAttackPower(genOrId) {
-  const g = typeof genOrId === "object" && genOrId && g.troopInfo
+  const g = typeof genOrId === "object" && genOrId && genOrId.troopInfo
     ? genOrId
     : getEffectiveGeneral(typeof genOrId === "number" ? genOrId : genOrId.id);
   const baseOfficerAtk = (getOfficerCommandTroops(g) + g.war * 2) * g.rank.siegeMult;

@@ -3617,13 +3617,13 @@ function launchThreeRoundDuelAnimation(tileId, atkOfficerId, explicitNextFn = nu
       setTimeout(() => {
         const atkWins = (atkHp / 100) >= (defHp / defMaxHp);
         const sceneImg2 = document.getElementById("duelSceneImg");
-        if (sceneImg2) sceneImg2.src = DUEL_SCENES.win;
+        if (sceneImg2) { sceneImg2.src = DUEL_SCENES.win; sceneImg2.style.transform = atkWins ? "" : "scaleX(-1)"; }
         const spkName2 = document.getElementById("duelSpkName");
         const spkAvatar2 = document.getElementById("duelSpkAvatar");
         const cmt2 = document.getElementById("duelComment");
-        const winner = atkWins ? atkGen : defGen;
-        if (spkName2) spkName2.textContent = winner.name;
-        if (spkAvatar2) spkAvatar2.innerHTML = renderGeneralAvatarHTML(winner, 72, false);
+        const finalSpeaker = atkGen;
+        if (spkName2) spkName2.textContent = finalSpeaker.name;
+        if (spkAvatar2) spkAvatar2.innerHTML = renderGeneralAvatarHTML(finalSpeaker, 72, false);
         if (cmt2) cmt2.textContent = atkWins ? `哈哈哈！${defGen.name}，今日敗你，心服口服否！` : `噢噢！剛才敗了，這次也敗了……撤！`;
         setTimeout(() => {
         closeUniversalModal();

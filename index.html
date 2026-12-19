@@ -863,6 +863,7 @@
       </div>
       <div class="top-tool-btns">
         <button id="soundToggleBtn" class="icon-btn" title="演義音效開關" onclick="toggleRomanceSound()">🔊</button>
+        <button id="bgmToggleBtn" class="icon-btn" title="背景音樂開關" onclick="toggleBgm()">🎵</button>
         <button class="icon-btn" title="200名將名冊" onclick="openGalleryModal()">🎖️</button>
         <button id="debugBtn" class="icon-btn" title="測試除錯控制台" onclick="openDebugModal()" style="display:none;">🛠️</button>
         <button class="icon-btn" title="戰報總覽" onclick="openLogModal()">📜</button>
@@ -1358,6 +1359,121 @@ function toggleRomanceSound() {
   }
   if (soundEffectsEnabled) playRomanceTone("march");
 }
+/* ===== 爆笑三國背景音樂（原創程序化作曲・參考曲風：D羽調五聲＋Bb色彩音・116 BPM） ===== */
+const BGM_TEMPO = 116, BGM_STEP = 60 / BGM_TEMPO / 2;
+const BGM_LEAD = [62,65,69,69,67,65,62,0,62,65,69,72,69,67,65,67,69,69,69,67,65,67,69,0,65,67,62,62,0,62,65,0,62,65,69,69,67,65,62,0,62,65,69,72,74,72,69,67,69,72,74,74,72,69,67,69,65,67,69,67,65,62,0,0,74,74,72,72,69,69,67,67,69,69,72,72,74,74,0,0,77,77,74,74,72,72,69,69,70,70,72,72,69,69,0,0,62,65,69,69,67,65,62,0,72,72,69,69,65,65,62,62,74,72,69,72,74,77,74,72,69,67,65,67,62,0,62,0];
+const BGM_CHORDS = ['Dm','Dm','F','Dm','Dm','Dm','F','Bb','Dm','F','Gm','Bb','Dm','C','Dm','Dm'];
+const BGM_CHORD_DEF = { Dm:{root:50,tones:[62,65,69]}, F:{root:53,tones:[65,69,72]}, Gm:{root:55,tones:[67,70,74]}, Bb:{root:58,tones:[70,74,77]}, C:{root:48,tones:[60,64,67]} };
+let bgmCtx = null, bgmMaster = null, bgmTimer = null, bgmStep = 0, bgmNextTime = 0;
+let bgmOn = (function(){ try { return localStorage.getItem('rtk14_bgm_on') !== '0'; } catch (e) { return true; } })();
+function bgmFreq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+function bgmEnsureCtx() {
+  if (bgmCtx) { if (bgmCtx.state === 'suspended') bgmCtx.resume().catch(() => {}); return bgmCtx; }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    bgmCtx = new AC();
+    bgmMaster = bgmCtx.createGain(); bgmMaster.gain.value = 0.5; bgmMaster.connect(bgmCtx.destination);
+    return bgmCtx;
+  } catch (e) { return null; }
+}
+function bgmPluck(midi, t, vol) {
+  const c = bgmCtx, o1 = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain();
+  o1.type = 'triangle'; o1.frequency.value = bgmFreq(midi);
+  o2.type = 'square'; o2.frequency.value = bgmFreq(midi) * 2;
+  const g2 = c.createGain(); g2.gain.value = 0.18;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(bgmMaster);
+  o1.start(t); o2.start(t); o1.stop(t + 0.32); o2.stop(t + 0.32);
+}
+function bgmFlute(midi, t, dur, vol) {
+  const c = bgmCtx, o = c.createOscillator(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+  o.type = 'sine'; o.frequency.value = bgmFreq(midi);
+  lfo.frequency.value = 5.5; lg.gain.value = bgmFreq(midi) * 0.006;
+  lfo.connect(lg); lg.connect(o.frequency);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.07);
+  g.gain.setValueAtTime(vol, t + Math.max(0.07, dur - 0.06)); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g); g.connect(bgmMaster);
+  o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+}
+function bgmBass(midi, t, vol) {
+  const c = bgmCtx, o = c.createOscillator(), g = c.createGain();
+  o.type = 'triangle'; o.frequency.value = bgmFreq(midi);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+  o.connect(g); g.connect(bgmMaster); o.start(t); o.stop(t + 0.36);
+}
+function bgmKick(t) {
+  const c = bgmCtx, o = c.createOscillator(), g = c.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+  g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+  o.connect(g); g.connect(bgmMaster); o.start(t); o.stop(t + 0.18);
+}
+function bgmNoise(t, dur, freq, vol) {
+  const c = bgmCtx, len = Math.max(1, (dur * c.sampleRate) | 0), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource(); src.buffer = buf;
+  const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.9;
+  const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f); f.connect(g); g.connect(bgmMaster); src.start(t); src.stop(t + dur + 0.02);
+}
+function bgmWood(t, vol) {
+  const c = bgmCtx, o = c.createOscillator(), g = c.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(1150, t); o.frequency.exponentialRampToValueAtTime(700, t + 0.05);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  o.connect(g); g.connect(bgmMaster); o.start(t); o.stop(t + 0.09);
+}
+function bgmGong(t) {
+  const c = bgmCtx;
+  [98, 147, 196.5, 262.3, 330.7].forEach((f, i) => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    const v = 0.14 / (i + 1);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+    o.connect(g); g.connect(bgmMaster); o.start(t); o.stop(t + 1.9);
+  });
+}
+function bgmPlayStep(step, t) {
+  const bar = (step / 8) | 0, s8 = step % 8, chord = BGM_CHORD_DEF[BGM_CHORDS[bar]];
+  if (s8 === 0 && (bar === 0 || bar === 12)) bgmGong(t);
+  if (s8 === 0 || s8 === 4) bgmKick(t);
+  if (bar === 15 && s8 === 7) bgmKick(t);
+  if (s8 === 2 || s8 === 6) bgmNoise(t, 0.06, 6500, 0.05);
+  if (bar === 15 && s8 >= 4) bgmNoise(t, 0.05, 6500, 0.04);
+  if ((bar < 8 && (s8 === 3 || s8 === 6)) || (bar >= 8 && (s8 === 2 || s8 === 3 || s8 === 6)) || (bar === 15 && s8 >= 4)) bgmWood(t, 0.12);
+  if (s8 === 0) bgmBass(chord.root, t, 0.30);
+  else if (s8 === 2 || s8 === 6) bgmBass(chord.root + 7, t, 0.22);
+  else if (s8 === 4) bgmBass(chord.root, t, 0.26);
+  else if (s8 === 7) bgmBass(chord.root + 12, t, 0.18);
+  if (s8 % 2 === 1) { const tone = chord.tones[s8 === 1 ? 0 : s8 === 3 ? 1 : s8 === 5 ? 2 : 1]; bgmPluck(tone + 12, t, 0.045); }
+  const note = BGM_LEAD[step];
+  if (note) {
+    if (bar >= 8 && bar <= 11) { if (step === 0 || BGM_LEAD[step - 1] !== note) { let len = 1; while (step + len < 128 && BGM_LEAD[step + len] === note) len++; bgmFlute(note, t, len * BGM_STEP * 0.95, 0.16); } }
+    else bgmPluck(note, t, 0.20);
+  }
+}
+function bgmScheduler() {
+  while (bgmNextTime < bgmCtx.currentTime + 0.14) { bgmPlayStep(bgmStep, bgmNextTime); bgmStep = (bgmStep + 1) % 128; bgmNextTime += BGM_STEP; }
+}
+function bgmStart() {
+  if (!bgmOn || bgmTimer) return;
+  if (!bgmEnsureCtx()) return;
+  bgmStep = 0; bgmNextTime = bgmCtx.currentTime + 0.06;
+  bgmTimer = setInterval(bgmScheduler, 42);
+}
+function bgmStop() { if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; } if (bgmCtx) bgmCtx.suspend().catch(() => {}); }
+function bgmSyncBtn() { const b = document.getElementById('bgmToggleBtn'); if (b) { b.textContent = bgmOn ? '🎵' : '🔕'; b.title = bgmOn ? '背景音樂已開啟（點擊關閉）' : '背景音樂已關閉（點擊開啟）'; } }
+function toggleBgm() {
+  bgmOn = !bgmOn;
+  try { localStorage.setItem('rtk14_bgm_on', bgmOn ? '1' : '0'); } catch (e) {}
+  bgmSyncBtn();
+  if (bgmOn) { bgmEnsureCtx(); bgmStart(); } else bgmStop();
+}
+document.addEventListener('pointerdown', function () { if (bgmOn) bgmStart(); }, { once: true });
+document.addEventListener('visibilitychange', function () { if (!bgmCtx) return; if (document.hidden) bgmCtx.suspend().catch(() => {}); else if (bgmOn && bgmTimer) bgmCtx.resume().catch(() => {}); });
+bgmSyncBtn();
+
 
 function playRomanceTone(kind = "march") {
   const ctx = getAudioContextSafe();

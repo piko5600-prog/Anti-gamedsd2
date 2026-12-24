@@ -437,23 +437,24 @@
   }
   /* pin 縮小、層次在標籤之上、公仔之下 */
   .map-pin {
-    position: absolute; left: 0; top: 0; transform: translate(-50%,-50%);
+    position: absolute; left: 0; top: 0; transform: translate(-50%,-50%); cursor: pointer;
     width: 15px; height: 15px; border-radius: 50%; border: 2px solid #fffdf7;
     box-shadow: 0 1px 4px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center;
     font-size: 7.5px; color: #fff; font-weight: 900; z-index: 3;
   }
+  .map-pin::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
   /* 標籤單行精簡：名稱＋等級/過路費小字；--shift/--shifty 由 JS 邊緣內移校正 */
   .map-label {
     position: absolute; white-space: nowrap; z-index: 2;
     display: flex; align-items: baseline; gap: 2px;
     background: rgba(255,251,235,.93); border: 1px solid #8c6d3f; border-radius: 4px;
-    padding: 0 3px; line-height: 1.3; pointer-events: none;
+    padding: 0 3px; line-height: 1.3; pointer-events: auto; cursor: pointer;
     box-shadow: 0 1px 3px rgba(0,0,0,.35);
   }
   .map-label .ml-name { font-size: 10px; font-weight: 900; color: #261b0e; }
   .map-label .ml-sub { font-size: 7.5px; font-weight: 800; color: #7c4a12; }
-  .map-label.dir-a { bottom: 10px; transform: translate(calc(-50% + var(--shift,0px)), var(--shifty,0px)); }
-  .map-label.dir-b { top: 10px; transform: translate(calc(-50% + var(--shift,0px)), var(--shifty,0px)); }
+  .map-label.dir-a { left: 0; bottom: 10px; transform: translate(calc(-50% + var(--shift,0px)), var(--shifty,0px)); }
+  .map-label.dir-b { left: 0; top: 10px; transform: translate(calc(-50% + var(--shift,0px)), var(--shifty,0px)); }
   .map-label.dir-l { right: 10px; top: 0; transform: translate(var(--shift,0px), calc(-50% + var(--shifty,0px))); }
   .map-label.dir-r { left: 10px; top: 0; transform: translate(var(--shift,0px), calc(-50% + var(--shifty,0px))); }
   /* 當前玩家所在格：標籤金底＋pin 脈動光圈 */
@@ -508,6 +509,7 @@
     .map-label .ml-sub { font-size: 7px; }
     .map-doll img { height: 23px; }
     body.map-mode .res-val { font-size: 10px; }
+    body.map-mode .faction-mini { font-size: 8px; padding: 1px 2px; }
   }
 
   .bottom-nav {
@@ -1660,7 +1662,7 @@ const MAP_POS = [
   [46,37,"a"],[57,46,"b"],[59,33,"a"],[71,25,"a"],[52,19,"a"],[72,12,"b"],[85,7,"b"],[40,6,"b"],
   [34,23,"a"],[22,32,"a"],[9,14,"r"],[24,47,"a"],[15,61,"r"],[18,74,"r"],[12,90,"r"],[36,58,"a"],
   [40,68,"a"],[54,70,"b"],[54,59,"a"],[48,86,"b"],[68,74,"b"],[76,66,"b"],[87,60,"l"],[82,84,"b"],
-  [92,46,"l"],[72,50,"b"],[67,42,"a"],[80,30,"a"],[89,37,"l"],[90,18,"l"],[38,35,"b"],[40,52,"a"]
+  [92,46,"l"],[72,50,"b"],[67,42,"a"],[80,30,"a"],[89,37,"b"],[90,18,"l"],[34,34,"b"],[40,52,"a"]
 ];
 
 const STRATEGY_CARDS = [
@@ -1718,6 +1720,8 @@ let aiAutoTimer = null;
 let activeCombatTimer = null;
 let isTurnBusy = false;
 let pendingTurnContinuation = null;
+let modalMustDecide = false; /* 決策視窗：點背景/關閉鈕不算選擇，避免連點跳過買地或免繳過路費 */
+let aiTurnTimer = null;
 
 function getGeneralById(id) {
   return GENERALS_DB.find(g => g.id === id) || GENERALS_DB[0];
@@ -2256,6 +2260,12 @@ function selectSetupFaction(f) {
   initSetupScreen();
 }
 
+function clearTurnTimers() {
+  clearTimeout(aiAutoTimer); aiAutoTimer = null;
+  clearTimeout(aiTurnTimer); aiTurnTimer = null;
+  clearInterval(activeCombatTimer); activeCombatTimer = null;
+}
+
 function startNewGame() {
   const humanLord = getGeneralById(selectedSetupLordId);
   const factions = ["魏", "蜀", "吳", "群雄"];
@@ -2339,7 +2349,14 @@ function startNewGame() {
   });
   eventQueue = [];
   activeBoardEvent = null;
+  pendingTurnContinuation = null;
+  _pendingGarrisonDoneCb = null;
+  modalMustDecide = false;
+  clearTurnTimers();
+  resetMapDolls();
   isTurnBusy = false;
+  document.getElementById("eventModal").classList.remove("show");
+  document.getElementById("universalModal").classList.remove("show");
   document.getElementById("setupScreen").style.display = "none";
   renderBoard();
   updateAllUI();
@@ -2481,6 +2498,15 @@ function placeDoll(st, posIdx, slot, total) {
   st.el.style.top = y + "%";
 }
 
+function resetMapDolls() {
+  Object.keys(_dollState).forEach(id => {
+    const st = _dollState[id];
+    if (st.timer) clearInterval(st.timer);
+    if (st.el) st.el.remove();
+    delete _dollState[id];
+  });
+}
+
 function syncMapDolls(grid) {
   const layer = grid.querySelector("#mapTokens");
   if (!layer) return;
@@ -2495,6 +2521,7 @@ function syncMapDolls(grid) {
       st = _dollState[p.id] = { el, shownPos: p.pos, targetPos: p.pos, timer: null, dollKey: "" };
       placeDoll(st, p.pos, 0, 1);
     }
+    st.el.dataset.name = p.shortName || p.name;
     const key = p.shortName + "|" + ((window.__SANGUO_DOLLS__ || {})[p.shortName] ? "1" : "0");
     if (st.dollKey !== key) { st.el.innerHTML = dollHTML(p); st.dollKey = key; }
     st.el.style.display = p.bankrupt ? "none" : "";
@@ -2980,7 +3007,7 @@ function handleTileLanding(player, tile, onComplete) {
             <button class="btn btn-dark" onclick="handleUniversalCloseButton()">暫不購買</button>
             <button class="btn btn-gold" onclick="buyUnownedCity(${tile.id})">💰 買下城池（${tile.price}兩）</button>
           `,
-          onComplete
+          onComplete, true
         );
       } else {
         enqueueBoardEvent(player, `🏯 路過${tile.name}`, `軍餉不足 <b>${tile.price} 兩</b>，暫無法佔領無主城池<b>${tile.name}</b>。`, onComplete);
@@ -3011,7 +3038,7 @@ function handleTileLanding(player, tile, onComplete) {
             <button class="btn btn-dark" onclick="handleUniversalCloseButton()">維持現狀</button>
             <button class="btn btn-green" onclick="upgradeOwnedCity(${tile.id}, ${upCost})">🔨 擴建升級（${upCost}兩）</button>
           `,
-          onComplete
+          onComplete, true
         );
       } else {
         player.gold -= upCost;
@@ -3254,7 +3281,7 @@ function openGarrisonModal(tileId, onDone = undefined) {
       ${logisticsHTML}
     `,
     `<button class="btn btn-gold" onclick="closeUniversalModal(); runStoredGarrisonDoneCallback();">完成調度</button>`,
-    activeDoneCb
+    activeDoneCb, true
   );
 }
 
@@ -3504,7 +3531,7 @@ function renderDefenderDispatchModal() {
       <button class="btn btn-dark" onclick="confirmDefenderDispatch(0)">不增派（以現有駐守應戰）</button>
       <button class="btn btn-red" onclick="confirmDefenderDispatch(${ctx.dispatchAmount || 0})">🛡️ 確認調派並開戰</button>
     `,
-    ctx.nextFn
+    ctx.nextFn, true
   );
 }
 
@@ -3602,10 +3629,10 @@ function renderSiegeSelectModal(tileId) {
       <div class="gen-grid">${listHTML}</div>
     `,
     `
-      <button type="button" class="btn btn-dark" onclick="event.stopPropagation(); handleUniversalCloseButton()">撤軍</button>
+      <button type="button" class="btn btn-dark" onclick="event.stopPropagation(); openEnemyCitySiegeModal(${resolvedTileId}, pendingTurnContinuation, false)">返回（改繳過路費）</button>
       <button type="button" class="btn btn-red" ${selectedSiegeOfficers.length === 0 ? "disabled" : ""} onclick="event.stopPropagation(); startSiegeDispatchFlow(${resolvedTileId}, 'siege')">🔥 進入攻城調派與演武</button>
     `,
-    pendingTurnContinuation
+    pendingTurnContinuation, true
   );
 }
 window.openSiegeSelectModal = openSiegeSelectModal;
@@ -3684,7 +3711,7 @@ function launchAllOutSiegeAnimation(tileId, atkOfficerIds = null, explicitNextFn
         </div>
       </div>
     `,
-    `<button class="btn btn-dark" disabled>激戰進行中...</button>`
+    `<button class="btn btn-dark" disabled>激戰進行中...</button>`, null, true
   );
 
   const fxInfo = buildCombatEffectVisualHTML(atkOfficers, "全軍攻城");
@@ -3777,8 +3804,8 @@ function openDuelSelectModal(tileId) {
   openUniversalModal(
     `🗡️ 選擇出戰單挑武將（勝+80EXP／敗+35EXP）`,
     `<div class="gen-grid">${cardsHTML}</div>`,
-    `<button class="btn btn-dark" onclick="handleUniversalCloseButton()">取消單挑</button>`,
-    pendingTurnContinuation
+    `<button class="btn btn-dark" onclick="openEnemyCitySiegeModal(${tileId}, pendingTurnContinuation, false)">返回（改繳過路費）</button>`,
+    pendingTurnContinuation, true
   );
 }
 
@@ -3832,7 +3859,7 @@ function launchThreeRoundDuelAnimation(tileId, atkOfficerId, explicitNextFn = nu
         </div>
       </div>
     `,
-    `<button class="btn btn-dark" disabled>三回合演武進行中...</button>`
+    `<button class="btn btn-dark" disabled>三回合演武進行中...</button>`, null, true
   );
 
   activeCombatTimer = setInterval(() => {
@@ -3992,7 +4019,7 @@ function openEnemyCitySiegeModal(tileId, onComplete, afterPersuade = false) {
       <button type="button" class="btn btn-gold" ${idleIds.length === 0 ? "disabled" : ""} onclick="event.stopPropagation(); openDuelSelectModal(${tile.id})">🗡️ 三回合單挑</button>
       ${(!afterPersuade && hasGarrison && idleIds.length > 0) ? `<button type="button" class="btn btn-green" onclick="event.stopPropagation(); openPersuadeSelectModal(${tile.id})">🕊️ 陣前招降</button>` : ""}
     `,
-    onComplete
+    onComplete, true
   );
 }
 
@@ -4065,8 +4092,8 @@ function renderPersuadeSelectModal(tileId) {
       <div style="font-weight:800; color:var(--gold-light); margin-bottom:6px; font-size:12px;">2️⃣ 派遣麾下一人前往招降（執行將領 魅力＋智力 越高成功率越高）：</div>
       <div class="gen-grid">${envoyCards}</div>
     `,
-    `<button class="btn btn-dark" onclick="openEnemyCitySiegeModal(${tileId}, pendingTurnContinuation, false)">放棄招降</button>`, 
-    pendingTurnContinuation
+    `<button class="btn btn-dark" onclick="openEnemyCitySiegeModal(${tileId}, pendingTurnContinuation, false)">放棄招降</button>`,
+    pendingTurnContinuation, true
   );
 }
 
@@ -4315,7 +4342,10 @@ function advanceToNextTurn() {
   if (!activeP.isHuman) {
     isTurnBusy = true;
     updateAllUI();
-    setTimeout(() => {
+    const gameAtSchedule = game;
+    clearTimeout(aiTurnTimer);
+    aiTurnTimer = setTimeout(() => {
+      if (game !== gameAtSchedule) return; /* 已讀檔/開新局，舊計時器作廢 */
       runAiTurn(activeP);
     }, 650);
   } else {
@@ -4375,8 +4405,9 @@ function aiRollAndMove(aiPlayer) {
 /* ============================================================================
    14. 抽屜視窗、手機安裝與工具系統
    ============================================================================ */
-function openUniversalModal(title, bodyHTML, footHTML = "", continuationCb = null) {
+function openUniversalModal(title, bodyHTML, footHTML = "", continuationCb = null, mustDecide = false) {
   pendingTurnContinuation = continuationCb;
+  modalMustDecide = !!mustDecide;
   document.getElementById("uModalTitle").innerHTML = title;
   document.getElementById("uModalBody").innerHTML = bodyHTML;
   document.getElementById("uModalFoot").innerHTML = footHTML;
@@ -4384,11 +4415,13 @@ function openUniversalModal(title, bodyHTML, footHTML = "", continuationCb = nul
 }
 
 function closeUniversalModal() {
+  modalMustDecide = false;
   clearInterval(activeCombatTimer);
   document.getElementById("universalModal").classList.remove("show");
 }
 
 function handleUniversalCloseButton() {
+  if (modalMustDecide) { showToastMsg("請先選擇下方選項完成本回合決策！"); return; }
   const fn = pendingTurnContinuation || _pendingGarrisonDoneCb;
   pendingTurnContinuation = null;
   _pendingGarrisonDoneCb = null;
@@ -4580,8 +4613,14 @@ function openCardsModal() {
 function useStrategyCard(cardIndex) {
   const p = game.players[0];
   if (!game.players[game.currentTurn].isHuman || isTurnBusy) return;
+  const held = p.cards[cardIndex];
+  if (!held) return;
+  if (typeof held.fn !== "function") { /* 舊存檔錦囊 fn 未還原時以 id 補回 */
+    const base = STRATEGY_CARDS.find(c => c.id === held.id || c.name === held.name);
+    if (!base) { showToastMsg("此錦囊資料已損毀，無法發動（未消耗）！"); return; }
+    p.cards[cardIndex] = { ...base, uid: held.uid };
+  }
   const card = p.cards.splice(cardIndex, 1)[0];
-  if (!card) return;
 
   const resultMsg = card.fn(game, p);
   game.players.forEach(pl => { if (!pl.bankrupt) checkBankruptcy(pl); });
@@ -4771,16 +4810,20 @@ function openLogModal() {
 function openSaveModal() {
   const slotsHTML = [1, 2, 3].map(slot => {
     const raw = localStorage.getItem(`rtk14_save_${slot}`);
-    const info = raw ? JSON.parse(raw) : null;
+    let info = null, corrupt = false;
+    if (raw) {
+      try { info = JSON.parse(raw); if (!info || !Array.isArray(info.players) || !info.players[0]) corrupt = true; }
+      catch (e) { corrupt = true; }
+    }
     return `
       <div class="gen-card" style="justify-content:space-between; align-items:center;">
         <div>
           <div style="font-weight:900; color:#fde047;">存檔欄位 ${slot}</div>
-          <div style="font-size:11.5px; color:var(--text-sub);">${info ? `${info.players[0].name}・第${info.round}回合（${info.savedAt}）` : "空欄位"}</div>
+          <div style="font-size:11.5px; color:var(--text-sub);">${corrupt ? "存檔資料損毀（可存檔覆寫）" : (info ? `${info.players[0].name}・第${info.round}回合（${info.savedAt}）` : "空欄位")}</div>
         </div>
         <div style="display:flex; gap:6px;">
           ${game ? `<button class="btn btn-green" style="padding:5px 10px; font-size:12px;" onclick="saveGameSlot(${slot})">存檔</button>` : ""}
-          <button class="btn btn-blue" style="padding:5px 10px; font-size:12px;" ${!info ? "disabled" : ""} onclick="loadGameSlot(${slot})">讀檔</button>
+          <button class="btn btn-blue" style="padding:5px 10px; font-size:12px;" ${(!info || corrupt) ? "disabled" : ""} onclick="loadGameSlot(${slot})">讀檔</button>
         </div>
       </div>
     `;
@@ -4815,34 +4858,84 @@ function saveGameSlot(slot) {
 function loadGameSlot(slot) {
   const raw = localStorage.getItem(`rtk14_save_${slot}`);
   if (!raw) return;
-  game = JSON.parse(raw);
-  if (!game.officerProgress) {
-    game.officerProgress = {};
+  let loaded;
+  try { loaded = JSON.parse(raw); } catch (e) { showToastMsg("存檔資料損毀，無法讀取（目前進度未受影響）！"); return; }
+  if (!loaded || !Array.isArray(loaded.players) || loaded.players.length === 0) {
+    showToastMsg("存檔格式不完整，無法讀取（目前進度未受影響）！");
+    return;
   }
+  game = loaded;
+  if (!game.officerProgress || typeof game.officerProgress !== "object") game.officerProgress = {};
   GENERALS_DB.forEach(g => ensureOfficerProgress(g.id));
-  game.players.forEach(p => {
+  if (!Array.isArray(game.logs)) game.logs = [];
+  if (typeof game.round !== "number" || game.round < 1) game.round = 1;
+  game.currentTurn = Math.min(game.players.length - 1, Math.max(0, game.currentTurn | 0));
+  game.players.forEach((p, idx) => {
+    p.id = idx + 1;
+    p.isHuman = idx === 0;
+    if (typeof p.name !== "string" || !p.name) p.name = (getGeneralById(p.lordId) || {}).name || ("主公" + (idx + 1));
+    if (typeof p.shortName !== "string" || !p.shortName) p.shortName = p.name.includes("・") ? p.name.split("・").pop() : p.name;
+    if (typeof p.color !== "string" || !p.color) p.color = (FACTION_META[p.faction] || {}).color || "#eab308";
+    if (typeof p.gold !== "number") p.gold = 0;
     if (typeof p.food !== "number") p.food = 200000;
     if (typeof p.baseTroops !== "number") p.baseTroops = 20000;
     if (typeof p.mainSquadRatio !== "number") p.mainSquadRatio = 0.50;
+    if (typeof p.pos !== "number") p.pos = 0;
+    p.pos = ((p.pos % 32) + 32) % 32;
+    if (!Array.isArray(p.officers)) p.officers = [];
+    if (typeof p.shield !== "number") p.shield = 0;
+    p.bankrupt = !!p.bankrupt;
     if (typeof p.recruitEntriesThisTurn !== "number") p.recruitEntriesThisTurn = 0;
     if (!Array.isArray(p.recruitPool)) p.recruitPool = [];
     if (typeof p.recruitPickedCount !== "number") p.recruitPickedCount = 0;
     if (typeof p.rewardCountThisTurn !== "number") p.rewardCountThisTurn = 0;
+    /* 錦囊卡 fn 無法存入 JSON，讀檔時依 id 還原 */
+    p.cards = (Array.isArray(p.cards) ? p.cards : []).map(c => {
+      const base = STRATEGY_CARDS.find(x => x.id === (c && c.id) || x.name === (c && c.name));
+      return base ? { ...base, uid: c.uid } : null;
+    }).filter(Boolean);
   });
-  (game.tiles || []).forEach(t => {
-    if (typeof t.foodStock !== "number") t.foodStock = 0;
-    if (typeof t.reinforcementTroops !== "number") t.reinforcementTroops = 0;
-    if (typeof t.prodBonusGold !== "number") t.prodBonusGold = 0;
-    if (typeof t.prodBonusFood !== "number") t.prodBonusFood = 0;
-    if (typeof t.prodBonusTroops !== "number") t.prodBonusTroops = 0;
+  const savedTiles = Array.isArray(game.tiles) ? game.tiles : [];
+  game.tiles = BOARD_TILES.map((base, i) => {
+    const t = { ...base, ...(savedTiles[i] || {}) };
+    if (!Array.isArray(t.garrison)) t.garrison = [];
+    if (typeof t.level !== "number") t.level = 1;
+    t.level = Math.min(MAX_CITY_DEF_LEVEL, Math.max(1, t.level));
+    if (!game.players.some(pl => pl.id === t.owner)) t.owner = null;
+    ["foodStock", "reinforcementTroops", "prodBonusGold", "prodBonusFood", "prodBonusTroops"].forEach(k => {
+      if (typeof t[k] !== "number") t[k] = 0;
+    });
+    return t;
   });
   eventQueue = [];
   activeBoardEvent = null;
-  isTurnBusy = false;
+  pendingTurnContinuation = null;
+  _pendingGarrisonDoneCb = null;
+  modalMustDecide = false;
+  clearTurnTimers();
+  resetMapDolls();
+  document.getElementById("eventModal").classList.remove("show");
   document.getElementById("setupScreen").style.display = "none";
   closeUniversalModal();
   renderBoard();
-  updateAllUI();
+  const curP = game.players[game.currentTurn];
+  if (curP.bankrupt) {
+    isTurnBusy = false;
+    updateAllUI();
+    advanceToNextTurn();
+  } else if (!curP.isHuman) {
+    /* 存檔時輪到 AI：讀檔後接續 AI 行動，避免卡死 */
+    isTurnBusy = true;
+    updateAllUI();
+    const gameAtSchedule = game;
+    aiTurnTimer = setTimeout(() => {
+      if (game !== gameAtSchedule) return;
+      runAiTurn(curP);
+    }, 650);
+  } else {
+    isTurnBusy = false;
+    updateAllUI();
+  }
 }
 
 function downloadStandaloneHTML() {

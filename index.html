@@ -409,11 +409,24 @@
 
 
   /* ===== AI 地圖棋盤模式（maps.js 載入後啟用，未到齊維持原環狀棋盤） ===== */
-  body.map-mode .board-stage { flex-direction: column; justify-content: flex-start; padding: 6px 8px; gap: 6px; }
+  /* 上下介面壓縮，讓地圖吃滿寬度（v11：修標籤擁擠/邊緣裁切/地圖過窄） */
+  body.map-mode .top-header { padding: 4px 8px 4px; }
+  body.map-mode .top-row-1 { margin-bottom: 3px; gap: 4px; flex-wrap: nowrap; }
+  body.map-mode .lord-pill-wrap { flex-wrap: nowrap; gap: 4px; min-width: 0; }
+  body.map-mode .lord-badge { font-size: 11px; padding: 2px 7px; white-space: nowrap; }
+  body.map-mode .turn-badge { font-size: 11px; white-space: nowrap; }
+  body.map-mode .order-badge { font-size: 9.5px; padding: 1px 5px; white-space: nowrap; }
+  body.map-mode .top-tool-btns { gap: 3px; }
+  body.map-mode .icon-btn { width: 24px; height: 24px; font-size: 11px; border-radius: 6px; }
+  body.map-mode .res-bar { gap: 2px; }
+  body.map-mode .res-item { padding: 1px 2px; min-width: 0; }
+  body.map-mode .res-label { font-size: 8px; white-space: nowrap; line-height: 1.15; }
+  body.map-mode .res-val { font-size: 10.5px; white-space: nowrap; line-height: 1.15; }
+  body.map-mode .res-val div { display: none; }
+  body.map-mode .board-stage { flex-direction: column; justify-content: center; padding: 4px 6px; gap: 4px; }
   body.map-mode .board-grid {
-    display: block; flex: none; margin: 0 auto; padding: 0; overflow: hidden;
-    width: min(100%, calc((100dvh - 345px) * 0.8));
-    aspect-ratio: 4 / 5; max-height: calc(100% - 118px);
+    display: block; flex: 1 1 auto; min-height: 0; margin: 0 auto; padding: 0; overflow: hidden;
+    width: 100%; height: auto; max-height: none;
     background: #e9e2c8; border: 2px solid #8a6932;
   }
   .map-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -422,59 +435,79 @@
     position: absolute; width: 0; height: 0; background: none; border: none;
     overflow: visible; padding: 0; z-index: 3; cursor: pointer;
   }
+  /* pin 縮小、層次在標籤之上、公仔之下 */
   .map-pin {
     position: absolute; left: 0; top: 0; transform: translate(-50%,-50%);
-    width: 19px; height: 19px; border-radius: 50%; border: 2.5px solid #fffdf7;
-    box-shadow: 0 1px 5px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center;
-    font-size: 9px; color: #fff; font-weight: 900; z-index: 2;
+    width: 15px; height: 15px; border-radius: 50%; border: 2px solid #fffdf7;
+    box-shadow: 0 1px 4px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center;
+    font-size: 7.5px; color: #fff; font-weight: 900; z-index: 3;
   }
+  /* 標籤單行精簡：名稱＋等級/過路費小字；--shift/--shifty 由 JS 邊緣內移校正 */
   .map-label {
-    position: absolute; transform: translate(-50%,0); white-space: nowrap; z-index: 2;
-    background: rgba(255,251,235,.94); border: 1.5px solid #8c6d3f; border-radius: 6px;
-    padding: 1px 5px; text-align: center; line-height: 1.15; pointer-events: none;
-    box-shadow: 0 1px 4px rgba(0,0,0,.35);
+    position: absolute; white-space: nowrap; z-index: 2;
+    display: flex; align-items: baseline; gap: 2px;
+    background: rgba(255,251,235,.93); border: 1px solid #8c6d3f; border-radius: 4px;
+    padding: 0 3px; line-height: 1.3; pointer-events: none;
+    box-shadow: 0 1px 3px rgba(0,0,0,.35);
   }
-  .map-label .ml-name { font-size: 11px; font-weight: 900; color: #261b0e; }
-  .map-label .ml-sub { font-size: 8.5px; font-weight: 800; color: #7c4a12; }
-  .map-label.dir-a { bottom: 12px; }
-  .map-label.dir-b { top: 12px; }
-  .map-label.dir-l { right: 13px; top: 0; transform: translate(0,-50%); }
-  .map-label.dir-r { left: 13px; top: 0; transform: translate(0,-50%); }
+  .map-label .ml-name { font-size: 10px; font-weight: 900; color: #261b0e; }
+  .map-label .ml-sub { font-size: 7.5px; font-weight: 800; color: #7c4a12; }
+  .map-label.dir-a { bottom: 10px; transform: translate(calc(-50% + var(--shift,0px)), var(--shifty,0px)); }
+  .map-label.dir-b { top: 10px; transform: translate(calc(-50% + var(--shift,0px)), var(--shifty,0px)); }
+  .map-label.dir-l { right: 10px; top: 0; transform: translate(var(--shift,0px), calc(-50% + var(--shifty,0px))); }
+  .map-label.dir-r { left: 10px; top: 0; transform: translate(var(--shift,0px), calc(-50% + var(--shifty,0px))); }
+  /* 當前玩家所在格：標籤金底＋pin 脈動光圈 */
+  .map-marker.cur-here { z-index: 4; }
+  .map-marker.cur-here .map-label { background: #fde68a; border-color: #b45309; box-shadow: 0 0 0 1.5px rgba(245,158,11,.85), 0 1px 4px rgba(0,0,0,.4); }
   .map-marker.cur-here .map-pin { animation: mapPulse .7s ease-in-out infinite alternate; }
-  @keyframes mapPulse { from { box-shadow: 0 0 0 2px rgba(253,224,71,.9), 0 1px 5px rgba(0,0,0,.6);} to { box-shadow: 0 0 0 7px rgba(253,224,71,.25), 0 1px 5px rgba(0,0,0,.6);} }
+  @keyframes mapPulse { from { box-shadow: 0 0 0 2px rgba(253,224,71,.95), 0 1px 4px rgba(0,0,0,.6);} to { box-shadow: 0 0 0 7px rgba(253,224,71,.25), 0 1px 4px rgba(0,0,0,.6);} }
   body.map-mode .tile.map-marker.fx-land-pulse { animation: none; box-shadow: none; }
   body.map-mode .tile.map-marker.fx-land-pulse .map-pin { animation: mapPulse .35s ease-in-out 4 alternate; }
-  #mapTokens { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  #mapTokens { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
   .map-doll {
-    position: absolute; transform: translate(-50%,-88%); text-align: center;
+    position: absolute; transform: translate(-50%,-92%); text-align: center;
     transition: left .14s linear, top .14s linear; will-change: left, top;
   }
-  .map-doll img { height: 28px; width: auto; display: block; margin: 0 auto; filter: drop-shadow(0 2px 2px rgba(0,0,0,.55)); }
+  .map-doll img { height: 25px; width: auto; display: block; margin: 0 auto; filter: drop-shadow(0 2px 2px rgba(0,0,0,.55)); }
   .map-doll .doll-base {
-    width: 16px; height: 6px; border-radius: 50%; margin: -3px auto 0;
+    width: 17px; height: 6px; border-radius: 50%; margin: -3px auto 0;
     border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6);
   }
-  .map-doll .token-dot { width: 13px; height: 13px; display: block; margin: 0 auto; }
+  .map-doll .token-dot { width: 12px; height: 12px; display: block; margin: 0 auto; }
+  /* 當前玩家公仔：跳動＋金圈底座＋頭上名字牌，位置一眼可辨 */
+  .map-doll.cur-turn { z-index: 2; }
   .map-doll.cur-turn img { animation: dollHop .5s ease-in-out infinite alternate; }
+  .map-doll.cur-turn .doll-base { box-shadow: 0 0 0 2px #fde047, 0 1px 4px rgba(0,0,0,.7); }
+  .map-doll.cur-turn::before {
+    content: attr(data-name); position: absolute; left: 50%; bottom: calc(100% + 1px);
+    transform: translateX(-50%); white-space: nowrap;
+    background: rgba(120,53,15,.92); color: #fef3c7; font-size: 8px; font-weight: 900;
+    padding: 0 4px; border-radius: 4px; line-height: 1.35; border: 1px solid #f59e0b;
+  }
   @keyframes dollHop { from { transform: translateY(0);} to { transform: translateY(-4px);} }
   body.map-mode .board-center {
-    flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 5px 8px;
-    display: flex; flex-direction: column; gap: 4px;
+    flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 4px 6px;
+    display: flex; flex-direction: column; gap: 3px;
   }
   body.map-mode .center-top-bar { display: none; }
-  body.map-mode .factions-2x2 { grid-template-columns: repeat(4, minmax(0,1fr)); margin: 0; gap: 4px; }
-  body.map-mode .faction-mini { padding: 3px 4px; font-size: 9.5px; }
-  body.map-mode .status-box { padding: 3px 8px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  body.map-mode .factions-2x2 { grid-template-columns: repeat(4, minmax(0,1fr)); margin: 0; gap: 3px; }
+  body.map-mode .faction-mini { padding: 1px 3px; font-size: 8.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.map-mode .status-box { padding: 2px 6px; display: flex; align-items: center; justify-content: center; gap: 6px; }
   body.map-mode .status-sub { display: none; }
-  body.map-mode .status-loc { margin: 0; font-size: 11px; }
-  body.map-mode .status-main { font-size: 12px; }
-  body.map-mode .center-actions { gap: 5px; }
-  body.map-mode .c-btn { padding: 5px 6px; font-size: 11px; }
+  body.map-mode .status-loc { margin: 0; font-size: 10.5px; white-space: nowrap; }
+  body.map-mode .status-main { font-size: 11px; white-space: nowrap; }
+  body.map-mode .center-actions { gap: 4px; }
+  body.map-mode .c-btn { padding: 3px 6px; font-size: 10.5px; }
+  body.map-mode .bottom-nav { padding: 4px 6px 6px; gap: 4px; }
+  body.map-mode .nav-btn { padding: 3px 2px; gap: 0; border-radius: 8px; }
+  body.map-mode .nav-ico { font-size: 14px; }
+  body.map-mode .nav-txt { font-size: 10px; }
+  body.map-mode .nav-sub { font-size: 8px; }
   @media (max-width: 380px) {
-    .map-label { padding: 0 3px; }
-    .map-label .ml-name { font-size: 10px; }
-    .map-label .ml-sub { font-size: 8px; }
-    .map-doll img { height: 25px; }
+    .map-label .ml-name { font-size: 9.5px; }
+    .map-label .ml-sub { font-size: 7px; }
+    .map-doll img { height: 23px; }
+    body.map-mode .res-val { font-size: 10px; }
   }
 
   .bottom-nav {
@@ -1624,10 +1657,10 @@ const GRID_COORDS = [
    洛陽居中、許昌東南、鄴城河北、北平東北、長安西、涼州西北、成都西南、
    襄陽江陵荊州、赤壁柴桑長江、建業江東、徐州下邳東、北海青州 */
 const MAP_POS = [
-  [52,36,"l"],[59,44,"a"],[61,34,"a"],[67,27,"a"],[57,20,"a"],[68,15,"r"],[66,7,"r"],[54,9,"a"],
-  [43,13,"b"],[34,30,"l"],[13,23,"a"],[30,45,"l"],[24,54,"l"],[19,63,"b"],[15,81,"b"],[40,52,"b"],
-  [38,65,"b"],[52,65,"b"],[51,53,"r"],[55,81,"b"],[65,68,"b"],[74,70,"a"],[83,57,"r"],[85,75,"b"],
-  [81,48,"r"],[75,52,"b"],[67,41,"r"],[75,31,"r"],[79,38,"r"],[83,22,"r"],[44,35,"a"],[46,44,"b"]
+  [46,37,"a"],[57,46,"b"],[59,33,"a"],[71,25,"a"],[52,19,"a"],[72,12,"b"],[85,7,"b"],[40,6,"b"],
+  [34,23,"a"],[22,32,"a"],[9,14,"r"],[24,47,"a"],[15,61,"r"],[18,74,"r"],[12,90,"r"],[36,58,"a"],
+  [40,68,"a"],[54,70,"b"],[54,59,"a"],[48,86,"b"],[68,74,"b"],[76,66,"b"],[87,60,"l"],[82,84,"b"],
+  [92,46,"l"],[72,50,"b"],[67,42,"a"],[80,30,"a"],[89,37,"l"],[90,18,"l"],[38,35,"b"],[40,52,"a"]
 ];
 
 const STRATEGY_CARDS = [
@@ -2383,7 +2416,7 @@ function renderMapBoard(grid) {
     svg.setAttribute("class", "map-route");
     svg.setAttribute("viewBox", "0 0 100 100");
     svg.setAttribute("preserveAspectRatio", "none");
-    svg.innerHTML = `<polyline points="${pts} ${MAP_POS[0][0]},${MAP_POS[0][1]}" fill="none" stroke="#b91c1c" stroke-width="0.55" stroke-dasharray="1.6 1.2" opacity="0.75" vector-effect="non-scaling-stroke"/>`;
+    svg.innerHTML = `<polyline points="${pts} ${MAP_POS[0][0]},${MAP_POS[0][1]}" fill="none" stroke="#b91c1c" stroke-width="0.45" stroke-dasharray="1.4 1.1" opacity="0.55" vector-effect="non-scaling-stroke"/>`;
     grid.appendChild(svg);
     const layer = document.createElement("div");
     layer.id = "mapTokens";
@@ -2405,15 +2438,33 @@ function renderMapBoard(grid) {
       if (ownerP) pinColor = ownerP.color;
     }
     const subLabel = tile.type === "city"
-      ? (tile.owner ? `Lv.${tile.level}・過路${tile.toll}` : `${tile.price}兩`)
+      ? (tile.owner ? `Lv${tile.level}·${tile.toll}` : `${tile.price}兩`)
       : tile.prov;
     div.innerHTML = `
-      <div class="map-label dir-${dir}"><div class="ml-name">${tile.name}</div><div class="ml-sub">${subLabel}</div></div>
+      <div class="map-label dir-${dir}" title="${tile.name}"><span class="ml-name">${tile.name}</span><span class="ml-sub">${subLabel}</span></div>
       <div class="map-pin" style="background:${pinColor};">${icons[tile.type] || "🏯"}</div>
     `;
     grid.appendChild(div);
   });
+  clampMapLabels(grid);
   syncMapDolls(grid);
+}
+
+/* 邊緣標籤向內偏移：量測後以 --shift/--shifty 夾回地圖內，零裁切 */
+function clampMapLabels(grid) {
+  const gr = grid.getBoundingClientRect();
+  if (!gr.width) return;
+  grid.querySelectorAll(".map-label").forEach(lab => {
+    lab.style.removeProperty("--shift"); lab.style.removeProperty("--shifty");
+    const r = lab.getBoundingClientRect();
+    let dx = 0, dy = 0;
+    if (r.left < gr.left + 2) dx = (gr.left + 2) - r.left;
+    else if (r.right > gr.right - 2) dx = (gr.right - 2) - r.right;
+    if (r.top < gr.top + 2) dy = (gr.top + 2) - r.top;
+    else if (r.bottom > gr.bottom - 2) dy = (gr.bottom - 2) - r.bottom;
+    if (dx) lab.style.setProperty("--shift", dx.toFixed(1) + "px");
+    if (dy) lab.style.setProperty("--shifty", dy.toFixed(1) + "px");
+  });
 }
 
 function dollHTML(p) {
@@ -2439,7 +2490,7 @@ function syncMapDolls(grid) {
     let st = _dollState[p.id];
     if (!st || !st.el.isConnected) {
       const el = document.createElement("div");
-      el.className = "map-doll"; el.dataset.pid = p.id;
+      el.className = "map-doll"; el.dataset.pid = p.id; el.dataset.name = p.shortName || p.name;
       layer.appendChild(el);
       st = _dollState[p.id] = { el, shownPos: p.pos, targetPos: p.pos, timer: null, dollKey: "" };
       placeDoll(st, p.pos, 0, 1);

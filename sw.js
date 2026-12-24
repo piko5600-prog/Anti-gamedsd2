@@ -1,5 +1,5 @@
 // 爆笑三國志大富翁 — 離線快取
-const CACHE_NAME = 'san14-monopoly-pwa-v9';
+const CACHE_NAME = 'san14-monopoly-pwa-v10';
 const NAV_TIMEOUT_MS = 2500;
 // v8: with no cache at all, also cap the network wait; on timeout serve a waiting page
 // (auto-retries) while the real download continues in the background into the cache.
@@ -18,6 +18,7 @@ self.addEventListener('install', (event) => {
   // 漸進載入資源（頭像／BGM）背景預快取：與核心分開，慢速下載不拖累核心安裝，失敗也不影響；
   // 確保第一次連網開啟後，離線也能看到頭像與音樂。
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add('./assets.js')).catch(() => {}));
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => Promise.all(['./maps.js','./dolls.js'].map((u) => cache.add(u).catch(() => {})))));
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

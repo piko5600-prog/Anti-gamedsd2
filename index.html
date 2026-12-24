@@ -407,6 +407,76 @@
   .c-btn-green { background: linear-gradient(180deg, #1b5e54 0%, #12423b 100%); }
   .c-btn-brown { background: linear-gradient(180deg, #9a4722 0%, #733215 100%); }
 
+
+  /* ===== AI 地圖棋盤模式（maps.js 載入後啟用，未到齊維持原環狀棋盤） ===== */
+  body.map-mode .board-stage { flex-direction: column; justify-content: flex-start; padding: 6px 8px; gap: 6px; }
+  body.map-mode .board-grid {
+    display: block; flex: none; margin: 0 auto; padding: 0; overflow: hidden;
+    width: min(100%, calc((100dvh - 345px) * 0.8));
+    aspect-ratio: 4 / 5; max-height: calc(100% - 118px);
+    background: #e9e2c8; border: 2px solid #8a6932;
+  }
+  .map-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .map-route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  body.map-mode .tile.map-marker {
+    position: absolute; width: 0; height: 0; background: none; border: none;
+    overflow: visible; padding: 0; z-index: 3; cursor: pointer;
+  }
+  .map-pin {
+    position: absolute; left: 0; top: 0; transform: translate(-50%,-50%);
+    width: 19px; height: 19px; border-radius: 50%; border: 2.5px solid #fffdf7;
+    box-shadow: 0 1px 5px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center;
+    font-size: 9px; color: #fff; font-weight: 900; z-index: 2;
+  }
+  .map-label {
+    position: absolute; transform: translate(-50%,0); white-space: nowrap; z-index: 2;
+    background: rgba(255,251,235,.94); border: 1.5px solid #8c6d3f; border-radius: 6px;
+    padding: 1px 5px; text-align: center; line-height: 1.15; pointer-events: none;
+    box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  }
+  .map-label .ml-name { font-size: 11px; font-weight: 900; color: #261b0e; }
+  .map-label .ml-sub { font-size: 8.5px; font-weight: 800; color: #7c4a12; }
+  .map-label.dir-a { bottom: 12px; }
+  .map-label.dir-b { top: 12px; }
+  .map-label.dir-l { right: 13px; top: 0; transform: translate(0,-50%); }
+  .map-label.dir-r { left: 13px; top: 0; transform: translate(0,-50%); }
+  .map-marker.cur-here .map-pin { animation: mapPulse .7s ease-in-out infinite alternate; }
+  @keyframes mapPulse { from { box-shadow: 0 0 0 2px rgba(253,224,71,.9), 0 1px 5px rgba(0,0,0,.6);} to { box-shadow: 0 0 0 7px rgba(253,224,71,.25), 0 1px 5px rgba(0,0,0,.6);} }
+  body.map-mode .tile.map-marker.fx-land-pulse { animation: none; box-shadow: none; }
+  body.map-mode .tile.map-marker.fx-land-pulse .map-pin { animation: mapPulse .35s ease-in-out 4 alternate; }
+  #mapTokens { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  .map-doll {
+    position: absolute; transform: translate(-50%,-88%); text-align: center;
+    transition: left .14s linear, top .14s linear; will-change: left, top;
+  }
+  .map-doll img { height: 28px; width: auto; display: block; margin: 0 auto; filter: drop-shadow(0 2px 2px rgba(0,0,0,.55)); }
+  .map-doll .doll-base {
+    width: 16px; height: 6px; border-radius: 50%; margin: -3px auto 0;
+    border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6);
+  }
+  .map-doll .token-dot { width: 13px; height: 13px; display: block; margin: 0 auto; }
+  .map-doll.cur-turn img { animation: dollHop .5s ease-in-out infinite alternate; }
+  @keyframes dollHop { from { transform: translateY(0);} to { transform: translateY(-4px);} }
+  body.map-mode .board-center {
+    flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 5px 8px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  body.map-mode .center-top-bar { display: none; }
+  body.map-mode .factions-2x2 { grid-template-columns: repeat(4, minmax(0,1fr)); margin: 0; gap: 4px; }
+  body.map-mode .faction-mini { padding: 3px 4px; font-size: 9.5px; }
+  body.map-mode .status-box { padding: 3px 8px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  body.map-mode .status-sub { display: none; }
+  body.map-mode .status-loc { margin: 0; font-size: 11px; }
+  body.map-mode .status-main { font-size: 12px; }
+  body.map-mode .center-actions { gap: 5px; }
+  body.map-mode .c-btn { padding: 5px 6px; font-size: 11px; }
+  @media (max-width: 380px) {
+    .map-label { padding: 0 3px; }
+    .map-label .ml-name { font-size: 10px; }
+    .map-label .ml-sub { font-size: 8px; }
+    .map-doll img { height: 25px; }
+  }
+
   .bottom-nav {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -1550,6 +1620,16 @@ const GRID_COORDS = [
   [10,1],[9,1],[8,1],[7,1],[6,1],[5,1],[4,1],[3,1],[2,1]
 ];
 
+/* AI 地圖座標（x%, y%, 標籤方向 a上 b下 l左 r右）：城池依地理位置分散
+   洛陽居中、許昌東南、鄴城河北、北平東北、長安西、涼州西北、成都西南、
+   襄陽江陵荊州、赤壁柴桑長江、建業江東、徐州下邳東、北海青州 */
+const MAP_POS = [
+  [52,36,"l"],[59,44,"a"],[61,34,"a"],[67,27,"a"],[57,20,"a"],[68,15,"r"],[66,7,"r"],[54,9,"a"],
+  [43,13,"b"],[34,30,"l"],[13,23,"a"],[30,45,"l"],[24,54,"l"],[19,63,"b"],[15,81,"b"],[40,52,"b"],
+  [38,65,"b"],[52,65,"b"],[51,53,"r"],[55,81,"b"],[65,68,"b"],[74,70,"a"],[83,57,"r"],[85,75,"b"],
+  [81,48,"r"],[75,52,"b"],[67,41,"r"],[75,31,"r"],[79,38,"r"],[83,22,"r"],[44,35,"a"],[46,44,"b"]
+];
+
 const STRATEGY_CARDS = [
   { id: 1,  name: "草船借箭", desc: "向列位諸侯借箭順便借光 250 兩軍餉！", fn: (g, p) => { let sum=0; g.players.forEach(o=>{ if(o.id!==p.id && !o.bankrupt){ const t=Math.min(o.gold,250); o.gold-=t; sum+=t; }}); p.gold+=sum; return `${p.name} 深夜霧中擺起【草船借箭】，稻草人插滿箭還順手摸走列位諸侯共 ${sum} 兩軍餉（理由：箭桿是木頭做的，算軍糧）！`; }},
   { id: 2,  name: "無中生有", desc: "憑空變出 600 兩軍餉並額外抽 1 張錦囊卡！", fn: (g, p) => { p.gold+=600; drawCardForPlayer(p,1); return `${p.name} 拍拍袖子喊一聲【無中生有】，軍帳地毯底下還真翻出 600 兩私房錢與 1 張新錦囊！`; }},
@@ -2245,6 +2325,7 @@ function drawCardForPlayer(player, count = 1) {
    ============================================================================ */
 function renderBoard() {
   const grid = document.getElementById("boardGrid");
+  if (window.__SANGUO_MAP__) { renderMapBoard(grid); return; }
   grid.querySelectorAll(".tile").forEach(el => el.remove());
 
   game.tiles.forEach((tile, idx) => {
@@ -2282,6 +2363,110 @@ function renderBoard() {
       <div class="tile-sub">${subLabel}</div>
     `;
     grid.appendChild(div);
+  });
+}
+
+/* ===== AI 地圖棋盤：城池依地理位置分散，玩家以頭像造型小公仔呈現 ===== */
+const _dollState = {}; /* playerId -> {el, shownPos, targetPos, timer} */
+function renderMapBoard(grid) {
+  if (!document.body.classList.contains("map-mode")) {
+    document.body.classList.add("map-mode");
+    const center = grid.querySelector(".board-center");
+    if (center) grid.parentElement.appendChild(center); /* 資訊面板移到地圖下方 */
+  }
+  if (!grid.querySelector(".map-bg")) {
+    const img = document.createElement("img");
+    img.className = "map-bg"; img.src = window.__SANGUO_MAP__; img.alt = "三國地圖";
+    grid.appendChild(img);
+    const pts = MAP_POS.map(p => p[0] + "," + p[1]).join(" ");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "map-route");
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.innerHTML = `<polyline points="${pts} ${MAP_POS[0][0]},${MAP_POS[0][1]}" fill="none" stroke="#b91c1c" stroke-width="0.55" stroke-dasharray="1.6 1.2" opacity="0.75" vector-effect="non-scaling-stroke"/>`;
+    grid.appendChild(svg);
+    const layer = document.createElement("div");
+    layer.id = "mapTokens";
+    grid.appendChild(layer);
+  }
+  grid.querySelectorAll(".tile").forEach(el => el.remove());
+  const icons = { start: "👑", city: "🏯", chance: "🚩", destiny: "🔮", supply: "🌾" };
+  const typeColors = { start: "#eab308", city: "#78716c", chance: "#0284c7", destiny: "#9333ea", supply: "#16a34a" };
+  const curP = game.players[game.currentTurn];
+  game.tiles.forEach((tile, idx) => {
+    const [x, y, dir] = MAP_POS[idx];
+    const div = document.createElement("div");
+    div.className = "tile map-marker" + (curP && curP.pos === idx ? " cur-here" : "");
+    div.style.left = x + "%"; div.style.top = y + "%";
+    div.onclick = () => openTileInfoModal(idx);
+    let pinColor = typeColors[tile.type] || "#78716c";
+    if (tile.owner) {
+      const ownerP = game.players.find(p => p.id === tile.owner);
+      if (ownerP) pinColor = ownerP.color;
+    }
+    const subLabel = tile.type === "city"
+      ? (tile.owner ? `Lv.${tile.level}・過路${tile.toll}` : `${tile.price}兩`)
+      : tile.prov;
+    div.innerHTML = `
+      <div class="map-label dir-${dir}"><div class="ml-name">${tile.name}</div><div class="ml-sub">${subLabel}</div></div>
+      <div class="map-pin" style="background:${pinColor};">${icons[tile.type] || "🏯"}</div>
+    `;
+    grid.appendChild(div);
+  });
+  syncMapDolls(grid);
+}
+
+function dollHTML(p) {
+  const dolls = window.__SANGUO_DOLLS__ || {};
+  const src = dolls[p.shortName];
+  if (src) return `<img src="${src}" alt="${p.shortName}"><div class="doll-base" style="background:${p.color};"></div>`;
+  return `<span class="token-dot" style="background:${p.color};" title="${p.name}"></span>`;
+}
+
+function placeDoll(st, posIdx, slot, total) {
+  const [x, y] = MAP_POS[posIdx];
+  const off = total > 1 ? (slot - (total - 1) / 2) * 3.4 : 0;
+  st.el.style.left = (x + off) + "%";
+  st.el.style.top = y + "%";
+}
+
+function syncMapDolls(grid) {
+  const layer = grid.querySelector("#mapTokens");
+  if (!layer) return;
+  const byPos = {};
+  game.players.forEach(p => { if (!p.bankrupt) (byPos[p.pos] = byPos[p.pos] || []).push(p); });
+  game.players.forEach((p, pi) => {
+    let st = _dollState[p.id];
+    if (!st || !st.el.isConnected) {
+      const el = document.createElement("div");
+      el.className = "map-doll"; el.dataset.pid = p.id;
+      layer.appendChild(el);
+      st = _dollState[p.id] = { el, shownPos: p.pos, targetPos: p.pos, timer: null, dollKey: "" };
+      placeDoll(st, p.pos, 0, 1);
+    }
+    const key = p.shortName + "|" + ((window.__SANGUO_DOLLS__ || {})[p.shortName] ? "1" : "0");
+    if (st.dollKey !== key) { st.el.innerHTML = dollHTML(p); st.dollKey = key; }
+    st.el.style.display = p.bankrupt ? "none" : "";
+    st.el.classList.toggle("cur-turn", pi === game.currentTurn && !p.bankrupt);
+    const group = byPos[p.pos] || [p];
+    const slot = group.indexOf(p);
+    if (st.targetPos === p.pos && !st.timer) { placeDoll(st, p.pos, slot, group.length); return; }
+    if (st.targetPos === p.pos && st.timer) return; /* 動畫進行中 */
+    /* 目標改變：沿路線逐格滑行（前進距離 <=12），傳送類直接定位 */
+    st.targetPos = p.pos;
+    if (st.timer) { clearInterval(st.timer); st.timer = null; }
+    const fwd = (p.pos - st.shownPos + 32) % 32;
+    if (fwd === 0 || fwd > 12) {
+      st.shownPos = p.pos;
+      placeDoll(st, p.pos, slot, group.length);
+      return;
+    }
+    st.timer = setInterval(() => {
+      st.shownPos = (st.shownPos + 1) % 32;
+      const g2 = byPos[st.shownPos] && st.shownPos === st.targetPos ? byPos[st.shownPos] : [p];
+      placeDoll(st, st.shownPos, g2.indexOf(p) < 0 ? 0 : g2.indexOf(p), g2.length);
+      if (st.shownPos === st.targetPos) { clearInterval(st.timer); st.timer = null; }
+    }, 150);
   });
 }
 
@@ -4717,6 +4902,19 @@ initSetupScreen();
   };
   s.onerror = function () { /* 資源載入失敗：維持 SVG 佔位頭像，遊戲照常可玩 */ };
   (document.head || document.documentElement).appendChild(s);
+})();
+
+// ===== 漸進載入：AI 地圖底圖／角色小公仔（maps.js、dolls.js），未到齊維持原棋盤 =====
+(function () {
+  function load(src, done) {
+    var t = document.createElement('script');
+    t.src = src; t.async = true;
+    t.onload = function () { try { done(); } catch (e) {} };
+    t.onerror = function () { /* 載入失敗：維持原棋盤與圓形棋子，照常可玩 */ };
+    (document.head || document.documentElement).appendChild(t);
+  }
+  load('maps.js', function () { if (game) renderBoard(); });
+  load('dolls.js', function () { if (game) renderBoard(); });
 })();
 </script>
 </body>

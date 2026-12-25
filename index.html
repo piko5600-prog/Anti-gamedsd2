@@ -430,7 +430,19 @@
     background: #e9e2c8; border: 2px solid #8a6932;
   }
   .map-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .map-route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .map-route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  /* 行走路線：白描邊底線＋深紅主線＋方向箭頭，下一步金色流動高亮 */
+  .map-route line, .map-route polygon { vector-effect: non-scaling-stroke; }
+  .route-case { stroke: rgba(255,247,224,.88); stroke-width: 5px; stroke-linecap: round; }
+  .route-line { stroke: #9a3412; stroke-width: 2.4px; stroke-linecap: round; opacity: .92; }
+  .route-arrow { fill: #9a3412; stroke: #fff7e0; stroke-width: 1.1px; stroke-linejoin: round; }
+  .route-next-case { stroke: rgba(255,247,224,.95); stroke-width: 9px; stroke-linecap: round; }
+  .route-next { stroke: #f59e0b; stroke-width: 4.5px; stroke-linecap: round; stroke-dasharray: 8px 5px; animation: routeFlow .6s linear infinite; }
+  .route-next-arrow { fill: #d97706; stroke: #fff7e0; stroke-width: 1.4px; stroke-linejoin: round; }
+  @keyframes routeFlow { to { stroke-dashoffset: -13px; } }
+  .map-marker.next-here { z-index: 4; }
+  .map-marker.next-here .map-label { border: 1.5px dashed #d97706; box-shadow: 0 0 0 1.5px rgba(245,158,11,.75), 0 1px 4px rgba(0,0,0,.4); }
+  .map-marker.next-here .map-pin { box-shadow: 0 0 0 3px rgba(245,158,11,.9), 0 1px 4px rgba(0,0,0,.6); }
   body.map-mode .tile.map-marker {
     position: absolute; width: 0; height: 0; background: none; border: none;
     overflow: visible; padding: 0; z-index: 3; cursor: pointer;
@@ -2418,6 +2430,36 @@ function renderBoard() {
 
 /* ===== AI 地圖棋盤：城池依地理位置分散，玩家以頭像造型小公仔呈現 ===== */
 const _dollState = {}; /* playerId -> {el, shownPos, targetPos, timer} */
+/* 行走路線：依棋盤順序連接 32 格，白描邊＋深紅主線＋每段方向箭頭；
+   當前玩家所在→下一步金色流動高亮。箭頭依地圖實際寬高比校正不變形。 */
+function updateMapRoute(grid, curPos) {
+  const svg = grid.querySelector(".map-route");
+  if (!svg) return;
+  const W = grid.clientWidth || 376, H = grid.clientHeight || 626;
+  const ux = 100 / W, uy = 100 / H; /* 1px 對應的 viewBox 單位 */
+  const arrow = (x1, y1, x2, y2, size, cls) => {
+    let vx = (x2 - x1) / ux, vy = (y2 - y1) / uy; /* 螢幕像素向量 */
+    const len = Math.hypot(vx, vy) || 1; vx /= len; vy /= len;
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    const pt = (along, side) => (mx + (vx * along - vy * side) * ux).toFixed(2) + "," + (my + (vy * along + vx * side) * uy).toFixed(2);
+    return `<polygon class="${cls}" points="${pt(size, 0)} ${pt(-size * 0.75, size * 0.72)} ${pt(-size * 0.75, -size * 0.72)}"/>`;
+  };
+  let cases = "", lines = "", arrows = "", next = "";
+  for (let i = 0; i < 32; i++) {
+    const [x1, y1] = MAP_POS[i], [x2, y2] = MAP_POS[(i + 1) % 32];
+    cases += `<line class="route-case" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    lines += `<line class="route-line" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    if (i === curPos) {
+      next = `<line class="route-next-case" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`
+        + `<line class="route-next" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`
+        + arrow(x1, y1, x2, y2, 8, "route-next-arrow");
+    } else {
+      arrows += arrow(x1, y1, x2, y2, 5, "route-arrow");
+    }
+  }
+  svg.innerHTML = cases + lines + arrows + next;
+}
+
 function renderMapBoard(grid) {
   if (!document.body.classList.contains("map-mode")) {
     document.body.classList.add("map-mode");
@@ -2428,12 +2470,10 @@ function renderMapBoard(grid) {
     const img = document.createElement("img");
     img.className = "map-bg"; img.src = window.__SANGUO_MAP__; img.alt = "三國地圖";
     grid.appendChild(img);
-    const pts = MAP_POS.map(p => p[0] + "," + p[1]).join(" ");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "map-route");
     svg.setAttribute("viewBox", "0 0 100 100");
     svg.setAttribute("preserveAspectRatio", "none");
-    svg.innerHTML = `<polyline points="${pts} ${MAP_POS[0][0]},${MAP_POS[0][1]}" fill="none" stroke="#b91c1c" stroke-width="0.45" stroke-dasharray="1.4 1.1" opacity="0.55" vector-effect="non-scaling-stroke"/>`;
     grid.appendChild(svg);
     const layer = document.createElement("div");
     layer.id = "mapTokens";
@@ -2443,10 +2483,11 @@ function renderMapBoard(grid) {
   const icons = { start: "👑", city: "🏯", chance: "🚩", destiny: "🔮", supply: "🌾" };
   const typeColors = { start: "#eab308", city: "#78716c", chance: "#0284c7", destiny: "#9333ea", supply: "#16a34a" };
   const curP = game.players[game.currentTurn];
+  updateMapRoute(grid, curP ? curP.pos : 0);
   game.tiles.forEach((tile, idx) => {
     const [x, y, dir] = MAP_POS[idx];
     const div = document.createElement("div");
-    div.className = "tile map-marker" + (curP && curP.pos === idx ? " cur-here" : "");
+    div.className = "tile map-marker" + (curP && curP.pos === idx ? " cur-here" : "") + (curP && (curP.pos + 1) % 32 === idx ? " next-here" : "");
     div.style.left = x + "%"; div.style.top = y + "%";
     div.onclick = () => openTileInfoModal(idx);
     let pinColor = typeColors[tile.type] || "#78716c";

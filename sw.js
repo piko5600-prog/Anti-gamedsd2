@@ -1,5 +1,5 @@
 // 爆笑三國志大富翁 — 離線快取
-const CACHE_NAME = 'san14-monopoly-pwa-v12';
+const CACHE_NAME = 'san14-monopoly-pwa-v13';
 const NAV_TIMEOUT_MS = 2500;
 // v8: with no cache at all, also cap the network wait; on timeout serve a waiting page
 // (auto-retries) while the real download continues in the background into the cache.
